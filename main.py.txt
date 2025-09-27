@@ -1,0 +1,60 @@
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel, validator
+from typing import List, Literal
+from datetime import datetime
+
+app = FastAPI(title="Multi-User Finance Tracker")
+
+users = {}
+current_id = 1
+
+class Transaction(BaseModel):
+    id: int = None
+    type: Literal["income", "expense"]
+    amount: float
+    category: str
+    description: str = ""
+    date: datetime = None
+
+    @validator("date", pre=True, always=True)
+    def set_date(cls, v):
+        return v or datetime.now()
+
+class User(BaseModel):
+    username: str
+
+@app.post("/users", response_model=User)
+def add_user(user: User):
+    if user.username in users:
+        raise HTTPException(status_code=400, detail="User already exists")
+    users[user.username] = []
+    return user
+
+@app.post("/users/{username}/transactions", response_model=Transaction)
+def add_transaction(username: str, tx: Transaction):
+    global current_id
+    if username not in users:
+        raise HTTPException(status_code=404, detail="User not found")
+    tx.id = current_id
+    current_id += 1
+    users[username].append(tx)
+    return tx
+
+@app.get("/users/{username}/transactions", response_model=List[Transaction])
+def list_transactions(username: str):
+    if username not in users:
+        raise HTTPException(status_code=404, detail="User not found")
+    return users[username]
+
+@app.get("/users/{username}/summary")
+def get_summary(username: str):
+    if username not in users:
+        raise HTTPException(status_code=404, detail="User not found")
+    income = sum(t.amount for t in users[username] if t.type == "income")
+    expense = sum(t.amount for t in users[username] if t.type == "expense")
+    net = income - expense
+    return {"income": income, "expense": expense, "net": net}
+
+@app.get("/users")
+def list_users():
+    return list(users.keys())
